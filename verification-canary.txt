@@ -1,0 +1,1 @@
+Negative check only. This file is not a checkpoint or receipt and must not be merged.
