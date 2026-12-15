@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Trusted runner must also allow egress only to its independent Bitcoin node.
+set -eu
+[ "$#" -eq 2 ]
+: "${OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY:?configure the independent signing-key pin}"
+digest=$(olympus-verifier verify-monitor-checkpoint --entry "$1" --pq-public-key "$OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY")
+[ "${#digest}" -eq 64 ]
+case "$digest" in *[!a-f0-9]*) exit 1;; esac
+# Validate the evidence already committed, without upgrading it or trusting cache.
+exec ots --no-default-whitelist --no-cache verify -d "$digest" "$2"

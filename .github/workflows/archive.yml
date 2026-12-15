@@ -1,0 +1,52 @@
+name: Checkpoint archive
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+permissions: {}
+jobs:
+  validate:
+    if: vars.OLYMPUS_ARCHIVE_VERIFICATION_READY == 'true'
+    runs-on: [self-hosted, linux, checkpoint-verification]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate candidate using only trusted-base code
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          OLYMPUS_ARCHIVE_START_PRIORS: ${{ vars.OLYMPUS_ARCHIVE_START_PRIORS }}
+          OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY: ${{ vars.OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/pull/${NUMBER}/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD"
+          python3 check_archive.py "$BASE" "$HEAD" --verifier "$PWD/trusted/verify-entry"
+  record:
+    name: Record archive verdict
+    needs: validate
+    if: always()
+    runs-on: ubuntu-latest
+    environment: checkpoint-status
+    steps:
+      - name: Report exact candidate SHA using the independent status app
+        env:
+          GH_TOKEN: ${{ secrets.CHECKPOINT_STATUS_TOKEN }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          RESULT: ${{ needs.validate.result }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::Independent status app credential is not configured"; exit 1; }
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD" -f state="$state" \
+            -f context=checkpoint-archive-integrity \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [ "$state" = success ]
