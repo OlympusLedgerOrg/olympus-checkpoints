@@ -20,7 +20,10 @@ class CheckArchiveTests(unittest.TestCase):
             {"demo": {"size": 0, "root": PRIOR}}
         ))
         self.verifier = self.path / "mock-verifier"
-        self.verifier.write_text('#!/bin/sh\n[ "$(cat "$2")" = synthetic ]\n')
+        self.verifier.write_text(
+            '#!/bin/sh\nset -eu\n[ "$(cat "$2")" = synthetic ]\n'
+            'if [ "$#" -eq 4 ]; then [ "$(cat "$4")" = "$3" ]; else [ "$#" -eq 2 ]; fi\n'
+        )
         self.verifier.chmod(0o700)
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Archive Test")
@@ -32,12 +35,15 @@ class CheckArchiveTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.path, text=True).strip()
 
-    def commit(self, seq=1, size="1", prior=PRIOR, root=ROOT, proof=b"synthetic"):
+    def commit(self, seq=1, size="1", prior=PRIOR, root=ROOT,
+               proof=b"synthetic", consistency=None):
         prefix = self.path / f"checkpoints/{seq:020}"
         prefix.with_suffix(".json").write_text(json.dumps(
             dict(shardId="demo", size=size, priorRoot=prior, snapshotRoot=root)
         ))
         prefix.with_suffix(".ots").write_bytes(proof)
+        if consistency is not None:
+            prefix.with_suffix(".consistency.json").write_bytes(consistency)
         self.git("add", "checkpoints")
         self.git("commit", "-qm", f"checkpoint {seq:020} {root}")
         return self.git("rev-parse", "HEAD")
@@ -62,6 +68,23 @@ class CheckArchiveTests(unittest.TestCase):
 
     def test_rejects_nonadjacent_signed_checkpoint(self):
         self.assertNotEqual(self.verify(self.commit(size="3")), 0)
+
+    def test_verifies_gap_against_archived_pin_then_reuses_it_as_base(self):
+        first = self.commit()
+        gap = self.commit(seq=2, size="4", prior="c" * 64, root="b" * 64,
+                          consistency=f"1:{ROOT}".encode())
+        self.assertEqual(self.verify(gap, first), 0)
+        third = self.commit(seq=3, size="5", prior="b" * 64, root="d" * 64)
+        self.assertEqual(self.verify(third, gap), 0)
+        self.assertEqual(self.verify(third), 0)
+
+    def test_rejects_wrong_gap_anchor(self):
+        wrong = self.commit(size="3", consistency=b"0:wrong")
+        self.assertNotEqual(self.verify(wrong), 0)
+
+    def test_rejects_unnecessary_proof(self):
+        adjacent = self.commit(consistency=f"0:{PRIOR}".encode())
+        self.assertNotEqual(self.verify(adjacent), 0)
 
     def test_rejects_modified_or_deleted_evidence(self):
         first = self.commit()
