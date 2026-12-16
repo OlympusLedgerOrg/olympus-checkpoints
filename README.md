@@ -72,16 +72,17 @@ Keep publication disabled until you have:
 To validate locally after provisioning, use
 `python3 check_archive.py <exact-trusted-base-sha> <exact-candidate-sha> --verifier /absolute/path/to/verify-entry`.
 
-Before activation, set a `checkpoint-status` environment restricted to the
-protected default branch, and configure `CHECKPOINT_STATUS_TOKEN` with a
-short-lived installation token for an independent GitHub App with repository
-commit-status write access only. Automate token refresh outside the publisher,
-or mint it using the app's approved credential on that protected environment.
-Do not replace it with a generic Actions workflow token. Select that specific
-status app as the only accepted source of `checkpoint-archive-integrity`;
-candidate workflows must not be able to report that status. Set
-`OLYMPUS_ARCHIVE_VERIFICATION_READY=true` only after the runner and pins are
-provisioned.
+Before activation, restrict the `checkpoint-status` environment to the
+protected `main` branch. Install a private GitHub App on this repository only,
+with **Commit statuses: Read and write**, no contents access, and no webhooks.
+Set `CHECKPOINT_STATUS_APP_CLIENT_ID` as an environment variable in
+`checkpoint-status` and store the app's PEM as the **environment secret**
+`CHECKPOINT_STATUS_APP_PRIVATE_KEY`. Do not put the PEM in a repository-wide
+secret, in the publisher, or in Git. The trusted workflow mints a short-lived
+token scoped to this repository and commit statuses. Select that app as the
+only accepted source of `checkpoint-archive-integrity`; candidate workflows
+must not be able to report that status. Set `OLYMPUS_ARCHIVE_VERIFICATION_READY=true`
+only after the runner and pins are provisioned.
 
 Prohibit deletion and force-pushes on main, require up-to-date PRs, and require
 `checkpoint-archive-integrity` from that app with no publisher bypass. Do not execute code from the candidate:

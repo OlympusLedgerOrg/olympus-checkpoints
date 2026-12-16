@@ -32,13 +32,22 @@ jobs:
   record:
     name: Record archive verdict
     needs: validate
-    if: always()
+    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: checkpoint-status
     steps:
+      - name: Mint a short-lived archive status token
+        id: archive-status
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CHECKPOINT_STATUS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CHECKPOINT_STATUS_APP_PRIVATE_KEY }}
+          owner: OlympusLedgerOrg
+          repositories: olympus-checkpoints
+          permission-statuses: write
       - name: Report exact candidate SHA using the independent status app
         env:
-          GH_TOKEN: ${{ secrets.CHECKPOINT_STATUS_TOKEN }}
+          GH_TOKEN: ${{ steps.archive-status.outputs.token }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           RESULT: ${{ needs.validate.result }}
         run: |
