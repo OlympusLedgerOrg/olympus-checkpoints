@@ -7,7 +7,9 @@ Bitcoin-backed OpenTimestamps receipts. Archive history is never rewritten.
 After the initial policy commit, each entry adds
 `checkpoints/00000000000000000001.json` and
 `checkpoints/00000000000000000001.ots`, incrementing this 20-digit archive sequence
-by one with each entry. Choose the first pinned signed checkpoint deliberately; archive sequence 1
+by one with each entry. A nonadjacent shard size also requires
+a same-sequence `.consistency.json` proof; an adjacent entry contains only the pair.
+Choose the first pinned signed checkpoint deliberately; archive sequence 1
 is the start of this publication log, not a claim of shard genesis or
 complete historical coverage. The archive sequence is separate from any shard
 size. Keep each shard and signer identity distinct.
@@ -30,13 +32,19 @@ must be hard failures. Verify the timestamp without contacting a calendar: use
 a parser and independently supplied Bitcoin data, or isolate the verification
 process with network egress restricted to the independently operated Bitcoin
 node. Do not run a stock client that may auto-upgrade from a candidate-specified
-calendar with open network access or credentials. The current Olympus bundle
-CLIs do not accept monitor entries directly. The dedicated monitor verifier
-adapter in [Olympus draft #2251](https://github.com/OlympusLedgerOrg/Olympus/pull/2251) accepts:
+calendar with open network access or credentials. Use the dedicated Olympus
+monitor verifier (not the bundle verifier):
 
 ```sh
 olympus-verifier verify-monitor-checkpoint --entry entry.json --pq-public-key "$PIN"
 ```
+
+For a gap, append `--anchor "<previous-size>:<previous-root>" --consistency-proof entry.consistency.json`.
+Use the previous accepted checkpoint for that shard, or your independent
+starting pin. The sidecar carries the Olympus proof envelope
+`{prior_size, nodes, digest}` from `GET /monitor/checkpoints/consistency`;
+it never supplies the trusted root. Verification must fold from the pinned
+root to the signed target root. Archive sequence numbers still cannot skip.
 
 `PIN` is 128 lowercase hex characters for the independently sourced public
 key. On success the adapter emits the recomputed 64-character anchor digest;
@@ -54,8 +62,9 @@ Keep publication disabled until you have:
    Set `OLYMPUS_ARCHIVE_START_PRIORS` to a JSON object mapping each allowed
    shard to `{"size": 0, "root": "<independently pinned prior root hex>"}`.
    Use the actual preceding size, not necessarily zero. Preserve these starting
-   pins. This draft accepts adjacent sizes only: nonadjacent checkpoints need
-   verified consistency proofs and are deliberately rejected, not skipped.
+   pins. For an adjacent checkpoint require a matching signed prior root;
+   for a gap require the verified sidecar. A missing or invalid proof rejects
+   the entry.
 2. A verification environment with independently synchronized Bitcoin chain
    data, e.g. a dedicated, isolated, ephemeral Linux runner labeled
    `checkpoint-verification`, with read-only access to headers
@@ -65,8 +74,8 @@ Keep publication disabled until you have:
 3. Install the pinned Olympus monitor-verifier binary and pinned OpenTimestamps
    client on the runner, from verified releases or trusted source revisions.
    The bundled wrapper recomputes the signed checkpoint digest before
-   verifying the finished timestamp against the independent chain; no candidate files other than the two evidence blobs should be
-   passed to verification. Test acceptance of a real confirmed proof and
+   verifying the finished timestamp against the independent chain. Only the JSON, OTS, and required consistency
+   sidecar are passed as data to the trusted verifier. Test acceptance of a real confirmed proof and
    rejection of pending, mismatched, and missing-input proofs before launch.
 
 To validate locally after provisioning, use
