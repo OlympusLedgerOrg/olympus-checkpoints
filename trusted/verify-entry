@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Trusted runner must also allow egress only to its independent Bitcoin node.
+# The hosted receipt verifier queries only the explicitly configured Bitcoin RPC.
 set -eu
 [ "$#" -eq 2 ] || [ "$#" -eq 4 ]
 entry=$1
@@ -8,11 +8,11 @@ receipt=$2
 shift 2
 : "${OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY:?configure the independent signing-key pin}"
 if [ "$#" -eq 2 ]; then
-    digest=$(olympus-verifier verify-monitor-checkpoint --entry "$entry" --pq-public-key "$OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY" --anchor "$1" --consistency-proof "$2")
+    digest=$(env -u OLYMPUS_ARCHIVE_CHAINSTACK_HTTPS olympus-verifier verify-monitor-checkpoint --entry "$entry" --pq-public-key "$OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY" --anchor "$1" --consistency-proof "$2")
 else
-    digest=$(olympus-verifier verify-monitor-checkpoint --entry "$entry" --pq-public-key "$OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY")
+    digest=$(env -u OLYMPUS_ARCHIVE_CHAINSTACK_HTTPS olympus-verifier verify-monitor-checkpoint --entry "$entry" --pq-public-key "$OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY")
 fi
 [ "${#digest}" -eq 64 ]
 case "$digest" in *[!a-f0-9]*) exit 1;; esac
 # Validate the evidence already committed, without upgrading it or trusting cache.
-exec ots --no-default-whitelist --no-cache verify -d "$digest" "$receipt"
+exec python3 -I "$(dirname "$0")/verify_ots_hosted.py" "$digest" "$receipt"

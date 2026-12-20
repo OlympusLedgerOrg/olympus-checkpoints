@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Wheels for the hosted Linux x64 verifier.
+opentimestamps==0.5.0 --hash=sha256:bbe386274469292b54bb1d2e3af29b3e17f30025f12516bfc4aea3474b12e848
+python-bitcoinlib==0.12.2 --hash=sha256:2f29a9f475f21c12169b3a6cc8820f34f11362d7ff1200a5703dce3e4e903a44
+pycryptodomex==3.24.2 --hash=sha256:e340408a601003f235b50117cd16f87b2a5b4760765aafe93340eeaadeb0414d

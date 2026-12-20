@@ -6,8 +6,9 @@ on:
 permissions: {}
 jobs:
   validate:
-    if: vars.OLYMPUS_ARCHIVE_VERIFICATION_READY == 'true'
-    runs-on: [self-hosted, linux, checkpoint-verification]
+    if: vars.OLYMPUS_ARCHIVE_VERIFICATION_READY == 'true' && vars.OLYMPUS_ARCHIVE_BITCOIN_SOURCE == 'chainstack'
+    runs-on: ubuntu-24.04
+    environment: checkpoint-rpc
     timeout-minutes: 20
     permissions:
       contents: read
@@ -17,18 +18,41 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate candidate using only trusted-base code
+      - name: Install locked verifier dependencies and build pinned Olympus verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/verify-python"
+          "$RUNNER_TEMP/verify-python/bin/python3" -m pip install --require-hashes --only-binary=:all: -r trusted/requirements-hosted.txt
+          SOURCE="$RUNNER_TEMP/olympus-verifier-source"
+          git init "$SOURCE"
+          git -C "$SOURCE" fetch --depth=1 --no-tags https://github.com/OlympusLedgerOrg/Olympus.git d2ccf2182788b48db933c94a473300219c1a2723
+          test "$(git -C "$SOURCE" rev-parse FETCH_HEAD)" = d2ccf2182788b48db933c94a473300219c1a2723
+          git -C "$SOURCE" checkout --detach FETCH_HEAD
+          (
+            cd "$SOURCE"
+            rustup toolchain install 1.95.0 --profile minimal
+            cargo +1.95.0 build --locked --release --manifest-path verifiers/rust/Cargo.toml --bin olympus-verifier
+          )
+          printf '%s\n' "$RUNNER_TEMP/verify-python/bin" "$SOURCE/verifiers/rust/target/release" >> "$GITHUB_PATH"
+      - name: Fetch candidate as Git objects only
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           NUMBER: ${{ github.event.pull_request.number }}
-          OLYMPUS_ARCHIVE_START_PRIORS: ${{ vars.OLYMPUS_ARCHIVE_START_PRIORS }}
-          OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY: ${{ vars.OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "refs/pull/${NUMBER}/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD"
-          python3 check_archive.py "$BASE" "$HEAD" --verifier "$PWD/trusted/verify-entry"
+      - name: Validate candidate using only trusted-base code
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          OLYMPUS_ARCHIVE_START_PRIORS: ${{ vars.OLYMPUS_ARCHIVE_START_PRIORS }}
+          OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY: ${{ vars.OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY }}
+          OLYMPUS_ARCHIVE_CHAINSTACK_HTTPS: ${{ secrets.OLYMPUS_ARCHIVE_CHAINSTACK_HTTPS }}
+        run: |
+          set -euo pipefail
+          python3 -I check_archive.py "$BASE" "$HEAD" --verifier "$PWD/trusted/verify-entry"
   record:
     name: Record archive verdict
     needs: validate
