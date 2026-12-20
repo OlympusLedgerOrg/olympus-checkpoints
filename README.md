@@ -20,66 +20,57 @@ recomputed anchor digest, **not** a hash of the JSON file.
 
 ## Verification and activation
 
-**Scaffold only. Publication is intentionally blocked until the trusted runner
-and signer pin are provisioned.** The supplied `trusted/verify-entry` command
-runs from trusted-base code and accepts the JSON and detached OTS filenames. It must
-verify the monitored checkpoint using the Olympus offline Rust
-`checkpoint_v6::verify_checkpoint` implementation with an independently
-obtained signer public key; recompute and match `anchorHash`; and verify the
-detached timestamp against that digest and independent Bitcoin chain data.
-Pending timestamps, signature errors, unpinned keys and unavailable verification
-must be hard failures. Verify the timestamp without contacting a calendar: use
-a parser and independently supplied Bitcoin data, or isolate the verification
-process with network egress restricted to the independently operated Bitcoin
-node. Do not run a stock client that may auto-upgrade from a candidate-specified
-calendar with open network access or credentials. Use the dedicated Olympus
-monitor verifier (not the bundle verifier):
+**Publication is blocked until hosted verification is explicitly provisioned
+and tested.** The hosted job uses a standard GitHub Linux runner. It builds
+the Rust monitor verifier from a pinned Olympus source commit with the locked
+dependencies. It verifies signatures with an independently obtained signer
+public key, recomputes and matches `anchorHash`, then checks the committed
+OpenTimestamps receipt against Chainstack's Bitcoin mainnet view. This trusts
+Chainstack for the canonical chain; it is not independent Bitcoin full-node
+validation. A timestamp alone does not establish a unique archive history.
+
+The job runs only trusted-base code. It fetches candidate Git objects without
+checking them out, and passes only the checkpoint, receipt and any required
+consistency sidecar as data. The receipt parser uses the standard OpenTimestamps
+library; the RPC client contacts only the configured Chainstack HTTPS host, with
+no redirects, no calendar requests, and no upgrade or cached fallback. It
+requires at least one matching Bitcoin attestation with six confirmations in
+the provider's view. Pending receipts, wrong hashes, invalid signatures, and
+unavailable verification fail closed.
+
+For a size gap, the monitor verifier takes the previous accepted checkpoint's
+size and root (or an independent starting pin) as its anchor and verifies the
+candidate's `{prior_size, nodes, digest}` consistency sidecar against that
+anchor. An adjacent checkpoint must have the matching signed prior root and no
+sidecar. Archive sequence numbers cannot skip.
+
+Keep publication disabled while you:
+1. Obtain the 128-lowercase-hex signing public key out of band and store it
+   as the repository variable `OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY`. Set
+   `OLYMPUS_ARCHIVE_START_PRIORS` to a JSON object mapping each allowed shard to
+   `{"size": 0, "root": "<independently pinned prior root hex>"}`, using the
+   actual preceding size. Do not source these pins from a candidate PR.
+2. Decide whether to trust Chainstack. Create the separate `checkpoint-rpc`
+   GitHub environment, restrict its deployment branch to protected `main`
+   before adding credentials, then store the private HTTPS endpoint in the
+   environment secret `OLYMPUS_ARCHIVE_CHAINSTACK_HTTPS`. Treat the entire URL
+   as a credential. Never paste it into an issue, PR, code, or log. This
+   environment must not have the status App private key.
+3. In an isolated rehearsal, test a real confirmed checkpoint with the
+   independently obtained signer pin and starting root. Also test a wrong key,
+   pending and mismatched receipts, and missing RPC configuration. Keep the
+   required status check in place. If you require an independently operated
+   Bitcoin node rather than Chainstack, do not opt into this hosted mode.
+
+For a local Linux rehearsal, put the pinned `olympus-verifier` on PATH, activate
+a Python virtual environment containing the hashed wheels in
+`trusted/requirements-hosted.txt`, and supply the two pins and HTTPS endpoint
+through the environment. In the same checkout, verify the exact trusted base
+and candidate Git objects:
 
 ```sh
-olympus-verifier verify-monitor-checkpoint --entry entry.json --pq-public-key "$PIN"
+python3 check_archive.py <exact-trusted-base-sha> <exact-candidate-sha> --verifier "$PWD/trusted/verify-entry"
 ```
-
-For a gap, append `--anchor "<previous-size>:<previous-root>" --consistency-proof entry.consistency.json`.
-Use the previous accepted checkpoint for that shard, or your independent
-starting pin. The sidecar carries the Olympus proof envelope
-`{prior_size, nodes, digest}` from `GET /monitor/checkpoints/consistency`;
-it never supplies the trusted root. Verification must fold from the pinned
-root to the signed target root. Archive sequence numbers still cannot skip.
-
-`PIN` is 128 lowercase hex characters for the independently sourced public
-key. On success the adapter emits the recomputed 64-character anchor digest;
-use that digest (never a candidate-controlled digest) as the precomputed
-digest for OTS verification. For a detached proof, a stock verifier invocation
-is `ots --no-default-whitelist --no-cache verify -d "$DIGEST" entry.ots` only inside the restricted environment
-described above with the trusted Bitcoin Core node configured. Ensure the
-check really requires a successful confirmed Bitcoin attestation, not merely
-a readable receipt.
-
-Keep publication disabled until you have:
-1. An authenticated, out-of-band copy of the node's checkpoint SLH-DSA
-   signing public key (not the key served by the candidate). Store and review
-   the signing pin as the repository variable `OLYMPUS_ARCHIVE_PQ_PUBLIC_KEY`.
-   Set `OLYMPUS_ARCHIVE_START_PRIORS` to a JSON object mapping each allowed
-   shard to `{"size": 0, "root": "<independently pinned prior root hex>"}`.
-   Use the actual preceding size, not necessarily zero. Preserve these starting
-   pins. For an adjacent checkpoint require a matching signed prior root;
-   for a gap require the verified sidecar. A missing or invalid proof rejects
-   the entry.
-2. A verification environment with independently synchronized Bitcoin chain
-   data, e.g. a dedicated, isolated, ephemeral Linux runner labeled
-   `checkpoint-verification`, with read-only access to headers
-   from a separately synced Bitcoin Core node. Hosted CI cannot assume a
-   trusted node is present. The runner must not fall back to proof-supplied
-   calendars or loose headers from the checkpoint operator.
-3. Install the pinned Olympus monitor-verifier binary and pinned OpenTimestamps
-   client on the runner, from verified releases or trusted source revisions.
-   The bundled wrapper recomputes the signed checkpoint digest before
-   verifying the finished timestamp against the independent chain. Only the JSON, OTS, and required consistency
-   sidecar are passed as data to the trusted verifier. Test acceptance of a real confirmed proof and
-   rejection of pending, mismatched, and missing-input proofs before launch.
-
-To validate locally after provisioning, use
-`python3 check_archive.py <exact-trusted-base-sha> <exact-candidate-sha> --verifier /absolute/path/to/verify-entry`.
 
 Before activation, restrict the `checkpoint-status` environment to the
 protected `main` branch. Install a private GitHub App on this repository only,
@@ -90,8 +81,12 @@ Set `CHECKPOINT_STATUS_APP_CLIENT_ID` as an environment variable in
 secret, in the publisher, or in Git. The trusted workflow mints a short-lived
 token scoped to this repository and commit statuses. Select that app as the
 only accepted source of `checkpoint-archive-integrity`; candidate workflows
-must not be able to report that status. Set `OLYMPUS_ARCHIVE_VERIFICATION_READY=true`
-only after the runner and pins are provisioned.
+must not be able to report that status. After the hosted policy is reviewed, the pins and credentials are provisioned,
+and the rehearsal passes, set the repository variables
+`OLYMPUS_ARCHIVE_BITCOIN_SOURCE=chainstack` and
+`OLYMPUS_ARCHIVE_VERIFICATION_READY=true`. Both must be set for validation to run.
+Do not weaken the required check to land a policy change; use the archive's
+separate governance process.
 
 Prohibit deletion and force-pushes on main, require up-to-date PRs, and require
 `checkpoint-archive-integrity` from that app with no publisher bypass. Do not execute code from the candidate:
