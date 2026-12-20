@@ -94,6 +94,41 @@ the validator reads its Git objects as data. Governance changes to trusted
 policy require a separate authorized process. Verify the rule on a disposable
 submission before admitting any entries.
 
+## Archive-policy changes
+
+The automatic integrity validator accepts checkpoint appends only. It cannot
+approve verifier, workflow, trust-source, or other policy changes. Treat those
+as a separate maintainer decision, not as an exception for a checkpoint
+submission:
+
+1. Open a policy-only PR. Do not include checkpoint files or combine a policy
+   change with archive publication. Record the exact base and head, the policy
+   paths changed, and the trust decision. Require archive tests and CodeQL to
+   pass on the reviewed head. When changing verification, also record a
+   no-publication rehearsal on real evidence, including refusal tests.
+2. The repository owner (or a separately designated maintainer who did not
+   prepare the change) reviews the exact diff and records explicit approval
+   on the PR. Review what runs with each credential, confirm the trusted
+   source and candidate-data separation, and record rollback steps. Any
+   change to the reviewed head or base invalidates approval.
+3. For this bootstrap only, the owner must separately authorize an
+   independently controlled policy verdict from the existing Integrity App.
+   It must identify the reviewed base and head, link the review record, and
+   visibly say **policy change approved; no checkpoint verified**.
+   Only post it to the reviewed policy-only head after confirming that the
+   head and base are unchanged and the applicable checks remain green. Never
+   make a candidate-controlled workflow or the publisher able to post that
+   verdict. Do not disable the required status, change its App source, or
+   grant a bypass. If no authorized independent App path exists, keep the PR
+   blocked rather than minting a success verdict. Future policy changes need
+   their own reviewed governance path, not a reusable bootstrap exemption.
+4. The owner merges only the approved policy revision. Keep publication
+   disabled while provisioning the reviewed configuration. For a rollback,
+   stop publication first and revert the policy in a separately reviewed
+   change; never edit or remove published checkpoint evidence. Rebase any
+   pending checkpoint PR onto the new main and require the automatic
+   Integrity App verdict on its exact new head before merging.
+
 Independent readers should retain and compare previously observed main Git
 heads or maintain mirrors. A timestamp proves when a commitment existed; it
 does not establish a unique history. Compare signed statements for the same
