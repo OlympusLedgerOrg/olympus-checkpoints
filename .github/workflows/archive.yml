@@ -35,14 +35,19 @@ jobs:
             cargo +1.95.0 build --locked --release --manifest-path verifiers/rust/Cargo.toml --bin olympus-verifier
           )
           printf '%s\n' "$RUNNER_TEMP/verify-python/bin" "$SOURCE/verifiers/rust/target/release" >> "$GITHUB_PATH"
-      - name: Fetch candidate as Git objects only
+      - name: Fetch exact candidate objects into a separate bare store
         env:
+          BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-          NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "refs/pull/${NUMBER}/head"
-          test "$(git rev-parse FETCH_HEAD)" = "$HEAD"
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          OBJECTS="$RUNNER_TEMP/archive-objects.git"
+          git init --bare "$OBJECTS"
+          git --git-dir="$OBJECTS" fetch --no-tags "$GITHUB_WORKSPACE" "$BASE"
+          git --git-dir="$OBJECTS" fetch --no-tags https://github.com/OlympusLedgerOrg/olympus-checkpoints.git "$HEAD"
+          test "$(git --git-dir="$OBJECTS" rev-parse FETCH_HEAD)" = "$HEAD"
       - name: Validate candidate using only trusted-base code
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -52,7 +57,7 @@ jobs:
           OLYMPUS_ARCHIVE_CHAINSTACK_HTTPS: ${{ secrets.OLYMPUS_ARCHIVE_CHAINSTACK_HTTPS }}
         run: |
           set -euo pipefail
-          python3 -I check_archive.py "$BASE" "$HEAD" --verifier "$PWD/trusted/verify-entry"
+          GIT_DIR="$RUNNER_TEMP/archive-objects.git" python3 -I check_archive.py "$BASE" "$HEAD" --verifier "$PWD/trusted/verify-entry"
   record:
     name: Record archive verdict
     needs: validate
