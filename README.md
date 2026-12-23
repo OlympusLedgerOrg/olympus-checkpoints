@@ -18,6 +18,32 @@ contains the unmodified checkpoint item from the monitor response; it is not
 an Olympus checkpoint bundle. The proof timestamps the checkpoint's
 recomputed anchor digest, **not** a hash of the JSON file.
 
+## Checking the signatures yourself
+
+One SLH-DSA-SHA2-256s key has signed every entry so far:
+
+```text
+public key  8f2bb904d15708600f95ac2e6f6c59b3cf9b5d0359ddb74344d3fafc6def042d129006dea5592b6d282a8acb4564420d78570de19d6d122c0ef8324d1666e5d7
+key ID      85b1f984876c8f56cc3588540e706b67b91c92890d448e41e3374fdd2fe143d3
+```
+
+To check one entry, run this from `verifiers/rust` in a clone of
+[Olympus](https://github.com/OlympusLedgerOrg/Olympus):
+
+```sh
+cargo run --release --locked --bin olympus-verifier -- verify-monitor-checkpoint \
+  --entry <archive>/checkpoints/00000000000000000001.json \
+  --pq-public-key <the public key above>
+```
+
+It prints the entry's `anchorHash` if the signature holds.
+
+Whoever can change this file can also change the key in it. Copied from here, the
+key shows that the entries share one signer, not who that signer is. If that
+matters to you, confirm the key with the operator another way, and keep your own
+copy. The archive's own checks don't read this file. They use the separately
+configured pin described below.
+
 ## Verification and activation
 
 **Publication is blocked until hosted verification is explicitly provisioned
