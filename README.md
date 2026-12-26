@@ -94,6 +94,37 @@ the validator reads its Git objects as data. Governance changes to trusted
 policy require a separate authorized process. Verify the rule on a disposable
 submission before admitting any entries.
 
+## Export Bitcoin header observations for desktop Olympus
+
+After the policy-only workflow has been independently reviewed and merged into
+protected main, run **Export public Bitcoin header observations** manually from
+the Actions tab on main. Supply the confirmed Bitcoin block height(s) needed
+by your OpenTimestamps receipt (for one block, use the same first and last
+height). A run is limited to 100 consecutive headers and at least six
+confirmations reported by both Chainstack and Blockstream.
+
+The workflow uses the existing `checkpoint-rpc` environment secret, and only
+the exporter source from the exact reviewed Olympus commit
+`2b6be6b7fc1a11587bc8f2cdb964cf02b95a82d9`. There are no writes to Git,
+checkpoint history, or archive status. The credential is passed only to the
+exporter step; no RPC credential, document hash, or source file goes into the
+artifact. Download `bitcoin-provider-headers` from the successful run. It
+contains only `headers.json` and `headers.json.provenance.json` (public block
+data, including the observation time and exact manifest digest). It expires
+after one day.
+
+The pair reports operator-observed hosted provider agreement, **not**
+independent full-node validation, proof verification, or archive admission.
+Recheck the manifest digest, requested heights, and provenance before loading
+both files into a node that supports the provider-pair source mode. Do not
+load this as a trusted Bitcoin Core export or upgrade a receipt just because
+the artifact exists. Do not enable or run this workflow before the required
+policy review; no archive-integrity gate or environment restriction is
+changed by this workflow. If it fails, inspect the run's generic failure
+reason and correct the configuration or retry; there is no single-provider
+fallback. Rollback is a separately reviewed removal of this manual workflow;
+existing archive entries and their verifier remain untouched.
+
 ## Archive-policy changes
 
 The automatic integrity validator accepts checkpoint appends only. It cannot
