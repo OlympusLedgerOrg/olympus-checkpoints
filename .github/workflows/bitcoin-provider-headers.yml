@@ -1,0 +1,66 @@
+name: Export public Bitcoin header observations
+
+on:
+  workflow_dispatch:
+    inputs:
+      first:
+        description: First Bitcoin mainnet block height (inclusive)
+        required: true
+        type: string
+      last:
+        description: Last Bitcoin mainnet block height (inclusive, at most 100 headers)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-bitcoin-header-export
+  cancel-in-progress: false
+
+jobs:
+  export:
+    if: github.repository == 'OlympusLedgerOrg/olympus-checkpoints' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: checkpoint-rpc
+    timeout-minutes: 10
+    steps:
+      - name: Fetch only the reviewed, pinned Olympus exporter sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=2b6be6b7fc1a11587bc8f2cdb964cf02b95a82d9
+          source="$RUNNER_TEMP/olympus-header-source"
+          scripts="$RUNNER_TEMP/provider-header-scripts"
+          mkdir -p "$scripts"
+          git init --bare "$source"
+          git --git-dir="$source" fetch --depth=1 --no-tags https://github.com/OlympusLedgerOrg/Olympus.git "$revision"
+          test "$(git --git-dir="$source" rev-parse FETCH_HEAD)" = "$revision"
+          git --git-dir="$source" show "$revision:scripts/export_bitcoin_provider_headers.py" > "$scripts/export_bitcoin_provider_headers.py"
+          git --git-dir="$source" show "$revision:scripts/export_bitcoin_headers.py" > "$scripts/export_bitcoin_headers.py"
+      - name: Export only agreed public block headers and observation metadata
+        shell: bash
+        env:
+          FIRST_HEIGHT: ${{ inputs.first }}
+          LAST_HEIGHT: ${{ inputs.last }}
+          OLYMPUS_CHAINSTACK_BITCOIN_RPC_URL: ${{ secrets.OLYMPUS_ARCHIVE_CHAINSTACK_HTTPS }}
+        run: |
+          set -euo pipefail
+          # Inputs are data, never interpolated into executable shell source.
+          [[ "$FIRST_HEIGHT" =~ ^(0|[1-9][0-9]{0,9})$ && "$LAST_HEIGHT" =~ ^(0|[1-9][0-9]{0,9})$ ]]
+          (( FIRST_HEIGHT <= LAST_HEIGHT && LAST_HEIGHT <= 4294967295 && LAST_HEIGHT - FIRST_HEIGHT < 100 ))
+          test -n "$OLYMPUS_CHAINSTACK_BITCOIN_RPC_URL"
+          out="$RUNNER_TEMP/public-bitcoin-headers"
+          mkdir -p "$out"
+          python3 -E -s "$RUNNER_TEMP/provider-header-scripts/export_bitcoin_provider_headers.py" \
+            --first "$FIRST_HEIGHT" --last "$LAST_HEIGHT" --out "$out/headers.json"
+      - name: Upload public data only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bitcoin-provider-headers
+          path: |
+            ${{ runner.temp }}/public-bitcoin-headers/headers.json
+            ${{ runner.temp }}/public-bitcoin-headers/headers.json.provenance.json
+          if-no-files-found: error
+          retention-days: 1
