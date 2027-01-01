@@ -105,7 +105,7 @@ confirmations reported by both Chainstack and Blockstream.
 
 The workflow uses the existing `checkpoint-rpc` environment secret, and only
 the exporter source from the exact reviewed Olympus commit
-`2b6be6b7fc1a11587bc8f2cdb964cf02b95a82d9`. There are no writes to Git,
+`c866cd1010c90fb0bd579f2f6f323d4ba51eeda4`. There are no writes to Git,
 checkpoint history, or archive status. The credential is passed only to the
 exporter step; no RPC credential, document hash, or source file goes into the
 artifact. Download `bitcoin-provider-headers` from the successful run. It

@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          revision=2b6be6b7fc1a11587bc8f2cdb964cf02b95a82d9
+          revision=c866cd1010c90fb0bd579f2f6f323d4ba51eeda4
           source="$RUNNER_TEMP/olympus-header-source"
           scripts="$RUNNER_TEMP/provider-header-scripts"
           mkdir -p "$scripts"
